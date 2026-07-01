@@ -132,6 +132,7 @@ import org.mozilla.fenix.settings.advanced.getSelectedLocale
 import org.mozilla.fenix.share.DefaultSentFromFirefoxManager
 import org.mozilla.fenix.share.DefaultSentFromStorage
 import org.mozilla.fenix.share.SaveToPDFMiddleware
+import org.mozilla.fenix.taint.TaintExportFeature
 import org.mozilla.fenix.telemetry.TelemetryMiddleware
 import org.mozilla.fenix.utils.getUndoDelay
 import org.mozilla.geckoview.GeckoRuntime
@@ -229,6 +230,7 @@ class Core(
             geckoRuntime,
         ).also {
             WebCompatFeature.install(it)
+            TaintExportFeature.install(it)
         }
     }
 

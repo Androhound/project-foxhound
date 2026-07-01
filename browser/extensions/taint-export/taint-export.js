@@ -128,6 +128,49 @@
     }
   }
 
+  function cloneJsonSafe(value, fallback) {
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch (e) {
+      console.warn("[Taint-Export] Could not clone taint metadata:", e);
+      return fallback;
+    }
+  }
+
+  function stringifyValue(value) {
+    if (value === undefined || value === null) {
+      return "";
+    }
+
+    try {
+      return String(value);
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function normalizeTaintReport(report) {
+    const detail = report && report.detail ? report.detail : {};
+    const str = detail.str;
+    const timestamp =
+      typeof detail.timestamp === "number" ? detail.timestamp : Date.now();
+
+    return {
+      detail: {
+        subframe: Boolean(detail.subframe),
+        loc: stringifyValue(detail.loc),
+        parentloc: stringifyValue(detail.parentloc),
+        referrer: stringifyValue(detail.referrer),
+        str: stringifyValue(str),
+        sink: stringifyValue(detail.sink),
+        stack: stringifyValue(detail.stack),
+        timestamp,
+      },
+      taint: cloneJsonSafe(str && str.taint ? str.taint : [], []),
+      timestamp: Date.now(),
+    };
+  }
+
   // Event handler for Tainfox taint report
   function handleTaintReport(report) {
     // Skip if still initializing
@@ -142,12 +185,7 @@
     }
 
     try {
-      // Create report data
-      const reportData = {
-        detail: report.detail,
-        taint: report.detail.str.taint,
-        timestamp: Date.now()
-      };
+      const reportData = normalizeTaintReport(report);
 
       // Send immediately (no batching by default)
       sendReports([reportData]);

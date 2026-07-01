@@ -1,50 +1,22 @@
-FROM ubuntu:20.04 as foxhound-dev
+FROM ubuntu:22.04 AS foxhound-android-dev
 
-ENV SHELL /bin/bash
-ENV DEBIAN_FRONTEND noninteractive
+ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update &&    \
-    apt-get install -y   \
-    	    wget         \
-	    python       \
-	    python3      \
-	    python3-distutils \
-   	    python3-pip \	
-	    autoconf2.13 \
-	    ccache \
-	    libnspr4-dev \
-	    software-properties-common \
-	    git 
+RUN apt-get update && apt-get install -y \
+    wget python3 python3-pip python3-distutils \
+    autoconf2.13 ccache libnspr4-dev git \
+    openjdk-17-jdk nodejs npm curl unzip
 
 WORKDIR /usr/local/src/foxhound-build
 
 RUN GIT_SSL_NO_VERIFY=true git clone --depth=1 https://github.com/SAP/project-foxhound -b main .
 
-RUN ./mach bootstrap --application-choice=browser
+RUN ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
 
-FROM foxhound-dev as foxhound-build
+RUN echo 'ac_add_options --target=aarch64-linux-android' > mozconfig && \
+    echo 'ac_add_options --enable-project=mobile/android' >> mozconfig && \
+    echo 'ac_add_options --enable-release' >> mozconfig
 
-RUN cp taintfox_mozconfig_ubuntu .mozconfig && \
-    ./mach build
+RUN ./mach build
 
-RUN ./mach package
-
-FROM ubuntu:20.04 AS foxhound
-
-WORKDIR /opt/taintfox
-
-# A lazy way to get all the dependencies
-RUN apt-get update &&    \
-    apt-get install -y   \
-    firefox
-
-# Get the install package from the build container
-COPY --from=foxhound-build /usr/local/src/foxhound-build/obj-tf-release/dist/*.en-US.linux-x86_64.tar.bz2 /tmp/
-
-RUN mkdir -p /opt/foxhound && \
-    tar -xjvf /tmp/*.en-US.linux-x86_64.tar.bz2 -C /opt/foxhound && \
-    rm -rf /tmp/*.tar.bz && \
-    ln -s /opt/foxhound/firefox/firefox /usr/bin/foxhound
-
-CMD /usr/bin/foxhound
-
+RUN ./mach gradle fenix:assembleDebug

@@ -418,3 +418,7 @@ pref("xpinstall.signatures.required", true);
 
 pref("xpinstall.whitelist.add", "https://addons.mozilla.org");
 pref("xpinstall.whitelist.fileRequest", false);
+
+// Foxhound fenix taint export
+pref("tainting.export.url", "");
+pref("tainting.export.single", false);
