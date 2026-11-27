@@ -16,6 +16,16 @@
   let fetchInProgress = false;
   let pendingReports = [];
 
+  // Reports that arrive before the export URL is known. Asking for the URL
+  // takes a round trip to the parent process; flows that reach a sink in the
+  // meantime (inline scripts, early analytics) must not be lost.
+  let earlyReports = [];
+  const MAX_EARLY_REPORTS = 10000;
+
+  // Position of a report among all reports of this document, so that a
+  // receiver can tell whether the first or the last ones are missing.
+  let reportSeq = 0;
+
   // Validate that a string is a valid URL
   function isValidUrl(urlString) {
     if (!urlString || urlString === "") {
@@ -168,24 +178,32 @@
       },
       taint: cloneJsonSafe(str && str.taint ? str.taint : [], []),
       timestamp: Date.now(),
+      // Counter within this document, starting at 0.
+      seq: reportSeq++,
+      // Milliseconds since this document started loading. Lets an analysis
+      // compare targets over the same span of page lifetime.
+      pageTime: Math.round(performance.now()),
     };
   }
 
   // Event handler for Tainfox taint report
   function handleTaintReport(report) {
-    // Skip if still initializing
-    if (cachedExportUrl === null) {
-      console.warn("[Taint-Export] Still initializing, skipping report");
-      return;
-    }
-
     // Skip if not configured
     if (cachedExportUrl === "") {
       return;
     }
 
     try {
+      // Capture the report now, even if it cannot be sent yet.
       const reportData = normalizeTaintReport(report);
+
+      // Still initializing: keep the report until the export URL is known
+      if (cachedExportUrl === null) {
+        if (earlyReports.length < MAX_EARLY_REPORTS) {
+          earlyReports.push(reportData);
+        }
+        return;
+      }
 
       // Send immediately (no batching by default)
       sendReports([reportData]);
@@ -194,12 +212,17 @@
     }
   }
 
-  // Initialize and start listening for events
+  // Start listening right away, before the configuration is available
   console.info("[Taint-Export] Starting Taint Export Service");
+  window.addEventListener('__taintreport', handleTaintReport);
 
   initializeConfig().then(() => {
-    // Only add listener after initialization completes
-    window.addEventListener('__taintreport', handleTaintReport);
+    const buffered = earlyReports;
+    earlyReports = [];
+    if (cachedExportUrl !== "" && buffered.length > 0) {
+      console.debug("[Taint-Export] Sending " + buffered.length + " early taint flow(s)");
+      sendReports(buffered);
+    }
     console.info("[Taint-Export] Ready to export taint flows");
   });
 
