@@ -26,6 +26,19 @@
   // receiver can tell whether the first or the last ones are missing.
   let reportSeq = 0;
 
+  // Whether the receiver wants to be told when a page starts loading. It asks
+  // for that with "pagestart=1" in the query of the export URL; a receiver
+  // that does not ask never gets such a message.
+  let pageStartWanted = false;
+
+  function pageStartRequested(urlString) {
+    try {
+      return new URL(urlString).searchParams.get("pagestart") === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Validate that a string is a valid URL
   function isValidUrl(urlString) {
     if (!urlString || urlString === "") {
@@ -64,6 +77,7 @@
 
           cachedExportUrl = url;
           cachedSingleMode = singleMode;
+          pageStartWanted = pageStartRequested(url);
           console.info("[Taint-Export] Initialized with valid URL, single-mode:", singleMode);
           return { url: cachedExportUrl, singleMode: cachedSingleMode };
         })
@@ -135,6 +149,40 @@
         const nextBatch = pendingReports.splice(0);
         sendReports(nextBatch);
       }
+    }
+  }
+
+  // Tell the receiver that this page exists and how long ago it started to
+  // load. A crawler can then give every page the same time, counted from the
+  // start of the page instead of from the launch of the browser.
+  async function sendPageStart() {
+    try {
+      const message = JSON.stringify({
+        pageStart: {
+          loc: stringifyValue(window.location.href),
+          timestamp: Date.now(),
+          // Milliseconds since this document started loading, taken as late
+          // as possible: the receiver subtracts it from the time of arrival.
+          pageTime: Math.round(performance.now()),
+        },
+      });
+
+      // The address of the page is a taint source and fetch is a sink
+      message.untaint();
+
+      const response = await fetch(cachedExportUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: message
+      });
+
+      if (response.status < 200 || response.status >= 300) {
+        console.error("[Taint-Export] Response:", response.status, "to page start from:", cachedExportUrl);
+      }
+    } catch (e) {
+      console.error("[Taint-Export] Error announcing the page start:", e);
     }
   }
 
@@ -217,6 +265,11 @@
   window.addEventListener('__taintreport', handleTaintReport);
 
   initializeConfig().then(() => {
+    // Only the page itself announces its start, not the frames inside it
+    if (cachedExportUrl !== "" && pageStartWanted && window.top === window.self) {
+      sendPageStart();
+    }
+
     const buffered = earlyReports;
     earlyReports = [];
     if (cachedExportUrl !== "" && buffered.length > 0) {

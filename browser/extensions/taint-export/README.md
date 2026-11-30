@@ -77,6 +77,30 @@ Set to a Boolean to control the request format (default: `false`):
 2. Update server to handle the batch format with `findings` array
 3. Set `tainting.export.single = false` (or remove the preference) to use the efficient batch mode
 
+### Optional: Page Start Message
+
+A receiver can ask to be told when a page starts loading, by putting
+`pagestart=1` into the query of the export URL:
+
+```
+tainting.export.url = "http://127.0.0.1:8765/report/abc?pagestart=1"
+```
+
+The top-level document of every page then sends one extra request to that URL
+as soon as the extension is ready, before or between its taint flows:
+
+```json
+{ "pageStart": { "loc": "https://example.com/", "timestamp": 1234567890, "pageTime": 412 } }
+```
+
+`pageTime` is the number of milliseconds since the document started loading
+(`performance.now()`), read just before sending. Subtracting it from the time
+the request arrives gives the start of the page on the receiver's clock. A
+crawler uses this to give every page the same time, counted from the start of
+the page rather than from the launch of the browser, and to tell a page
+without flows from a page that never loaded. Frames inside the page do not
+send this message. Without `pagestart=1` nothing changes.
+
 ### Example Configuration
 
 For new deployments (recommended):
